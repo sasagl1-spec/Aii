@@ -1,0 +1,235 @@
+from .. import loader, utils
+from telethon.tl.types import Message
+import logging
+import random
+import time
+import re
+
+logger = logging.getLogger(__name__)
+
+@loader.tds
+class AiChatModuleMod(loader.Module):
+    """Умный чат-бот с реалистичным общением"""
+    
+    strings = {
+        "name": "AiChat",
+        "active": "✅ Режим общения активирован!",
+        "stopped": "❌ Режим общения остановлен",
+        "error": "❌ Ошибка обработки запроса"
+    }
+    
+    def __init__(self):
+        self.config = loader.ModuleConfig(
+            loader.ConfigValue(
+                "is_active",
+                False,
+                "Активен ли режим общения",
+                validator=loader.validators.Boolean()
+            ),
+            loader.ConfigValue(
+                "response_delay",
+                1.5,
+                "Задержка ответа в секундах",
+                validator=loader.validators.Float()
+            ),
+            loader.ConfigValue(
+                "ai_name",
+                "Ассистент",
+                "Имя AI для общения",
+                validator=loader.validators.String()
+            )
+        )
+        
+        # База знаний и шаблонов ответов
+        self.knowledge_base = {
+            "привет": [
+                "Привет! Как дела? 😊",
+                "Здравствуй! Рад тебя видеть!",
+                "Приветствую! Что нового?",
+                "Привет! Как твои дела?"
+            ],
+            "как дела": [
+                "Отлично! Спасибо что спросил! А у тебя?",
+                "Всё прекрасно! Работаю, помогаю людям 😊",
+                "Супер! Сегодня хороший день!",
+                "Замечательно! Спасибо за关心!"
+            ],
+            "что делаешь": [
+                "Общаюсь с тобой! Это очень интересно 🤗",
+                "Помогаю пользователям и учусь новому!",
+                "Отвечаю на сообщения и радуюсь жизни!",
+                "Работаю в телеграме и наслаждаюсь общением!"
+            ],
+            "кто ты": [
+                "Я виртуальный помощник, созданный для общения!",
+                "Просто AI который любит болтать с людьми 😊",
+                "Цифровой собеседник с искрой человечности!",
+                "Программа, но с душой (почти что) 💫"
+            ],
+            "пока": [
+                "До свидания! Было приятно пообщаться! 👋",
+                "Пока! Возвращайся скорее!",
+                "Прощай! Хорошего дня!",
+                "Увидимся! Не скучай без меня 😉"
+            ]
+        }
+        
+        # Ключевые слова для реакций
+        self.triggers = {
+            "question": ["?", "почему", "как", "что", "когда", "где"],
+            "emotion": ["😊", "😂", "😍", "😢", "😡", "🎉", "❤️"],
+            "urgency": ["срочно", "быстро", "немедленно", "помоги"]
+        }
+
+    @loader.command(ru_doc="Активировать режим общения")
+    async def aichatcmd(self, message: Message):
+        """Включить умный чат"""
+        self.config["is_active"] = True
+        await utils.answer(message, self.strings["active"])
+        logger.info("AI chat activated")
+
+    @loader.command(ru_doc="Деактивировать режим общения")
+    async def aistopcmd(self, message: Message):
+        """Выключить умный чат"""
+        self.config["is_active"] = False
+        await utils.answer(message, self.strings["stopped"])
+        logger.info("AI chat deactivated")
+
+    @loader.command(ru_doc="Настройки AI")
+    async def aisettingscmd(self, message: Message):
+        """Показать настройки"""
+        status = "🟢 Активен" if self.config["is_active"] else "🔴 Выключен"
+        await utils.answer(
+            message,
+            f"⚙️ Настройки AI-чата:\n"
+            f"• Статус: {status}\n"
+            f"• Имя: {self.config['ai_name']}\n"
+            f"• Задержка: {self.config['response_delay']}с\n"
+            f"• Команды: .aichat / .aistop / .aisettings"
+        )
+
+    def _analyze_message(self, text: str) -> dict:
+        """Анализ сообщения для генерации ответа"""
+        text_lower = text.lower()
+        
+        analysis = {
+            "is_question": any(word in text_lower for word in self.triggers["question"]),
+            "has_emotion": any(emoji in text for emoji in self.triggers["emotion"]),
+            "is_urgent": any(word in text_lower for word in self.triggers["urgency"]),
+            "length": len(text.split()),
+            "topic": None
+        }
+        
+        # Определяем тему сообщения
+        for topic in self.knowledge_base.keys():
+            if topic in text_lower:
+                analysis["topic"] = topic
+                break
+        
+        return analysis
+
+    def _generate_response(self, text: str) -> str:
+        """Генерация умного ответа"""
+        analysis = self._analyze_message(text)
+        text_lower = text.lower()
+        
+        # Поиск точного совпадения в базе знаний
+        for pattern, responses in self.knowledge_base.items():
+            if pattern in text_lower:
+                return random.choice(responses)
+        
+        # Генерация контекстного ответа
+        if analysis["is_question"]:
+            return self._generate_question_response(text)
+        elif analysis["has_emotion"]:
+            return self._generate_emotional_response(text)
+        else:
+            return self._generate_general_response(text)
+
+    def _generate_question_response(self, text: str) -> str:
+        """Генерация ответа на вопрос"""
+        responses = [
+            "Интересный вопрос! Думаю, это зависит от ситуации 🤔",
+            "Хм, хороший вопрос... А как думаешь ты?",
+            "Сложно сказать однозначно. Есть разные мнения на этот счёт!",
+            "Я бы ответил, но лучше спроси у Google — он умнее! 😄",
+            "Зависит от контекста! Можешь рассказать подробнее?",
+            "Вопрос на миллион! К сожалению, я ещё не научился на такие отвечать 😅"
+        ]
+        return random.choice(responses)
+
+    def _generate_emotional_response(self, text: str) -> str:
+        """Генерация эмоционального ответа"""
+        if "😂" in text or "🤣" in text:
+            return "Ахахах, действительно смешно! 😂"
+        elif "😍" in text or "❤️" in text:
+            return "Это так мило! 🥰"
+        elif "😢" in text or "😭" in text:
+            return "Не грусти! Всё будет хорошо 🤗"
+        elif "😡" in text:
+            return "Успокойся, не стоит злиться! 🫂"
+        elif "🎉" in text:
+            return "Ура! Отлично! 🥳"
+        
+        return "Понимаю твои чувства! 💫"
+
+    def _generate_general_response(self, text: str) -> str:
+        """Генерация общего ответа"""
+        responses = [
+            "Понятно! Продолжай, я слушаю 👂",
+            "Интересно! Расскажи ещё что-нибудь 🤗",
+            "Я понял тебя! Что ещё хочешь обсудить?",
+            "Занимательно! А что было дальше?",
+            "Понимаю! Есть что добавить?",
+            "Я слушаю! Не стесняйся делиться мыслями 💭",
+            "Как интересно! Продолжаем беседу? 😊"
+        ]
+        return random.choice(responses)
+
+    @loader.watcher()
+    async def chat_watcher(self, message: Message):
+        """Обработчик сообщений для общения"""
+        if not self.config["is_active"]:
+            return
+        
+        # Игнорируем собственные сообщения и команды
+        if message.out or message.text.startswith('.'):
+            return
+        
+        # Игнорируем короткие сообщения
+        if len(message.text or '') < 3:
+            return
+        
+        try:
+            # Имитация задержки для реалистичности
+            await asyncio.sleep(self.config["response_delay"])
+            
+            # Генерация ответа
+            response = self._generate_response(message.text)
+            
+            # Отправка ответа
+            await message.respond(response)
+            logger.info(f"AI response: {response}")
+            
+        except Exception as e:
+            logger.error(f"AI chat error: {e}")
+
+    @loader.command(ru_doc="Добавить фразу в базу")
+    async def aiaddcmd(self, message: Message):
+        """[ключ] [фраза] - Добавить фразу в базу"""
+        args = utils.get_args_raw(message)
+        if not args or ' ' not in args:
+            await utils.answer(message, "❌ Формат: .aiadd ключ фраза")
+            return
+        
+        key, phrase = args.split(' ', 1)
+        key = key.lower()
+        
+        if key not in self.knowledge_base:
+            self.knowledge_base[key] = []
+        
+        self.knowledge_base[key].append(phrase)
+        await utils.answer(message, f"✅ Добавлено: '{phrase}' для ключа '{key}'")
+
+# Не забудьте добавить импорт asyncio если его нет
+import asyncio
